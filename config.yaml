@@ -1,0 +1,274 @@
+# Auto-tune: at startup Humaira detects this PC's CPU/GPU/RAM + installed local
+# models and raises the settings below to the max the hardware can handle (GPU ->
+# accelerated local STT, cloned voice, full-res local vision, bigger local models;
+# CPU -> lean, fast choices). Set false to use the exact values in this file.
+auto_tune: true
+
+# Local only: true = her brain (Ollama), ears (Whisper), voice and eyes all run on
+# THIS PC's GPU and no AI service on the internet is used. Private, no limits, no
+# cost, works offline — but a model that fits a 12 GB card is less clever and less
+# natural than the big cloud brains. false = use the brain chain below.
+local_only: true
+
+llm:
+  max_tokens: 600            # room for a spoken reply. Kept modest: on the free brains the
+                             #   reserved reply size counts against the per-minute allowance.
+  stream: true               # speak each sentence as it's generated (much faster first word)
+  enable_web_search: true    # Claude brain only: its built-in web search
+  ollama_base_url: http://127.0.0.1:11434/v1
+  ollama_model: humaira-brain   # her local brain: qwen3.5:9b with an 8k context (created with `ollama create`;
+                             #   if it is missing, auto-tune picks the best model that is installed)
+
+  # Tool routing: "auto" sends the model only the tools relevant to what you
+  # just said (plus a core set that always includes the universal PowerShell /
+  # Python / screen-control tools), which keeps each request small and fast.
+  # "all" always sends every tool (bigger requests; hits Groq's 8k/min limit).
+  # "fixed" sends one unchanging set (used automatically in local-only mode, where it is much faster).
+  tool_routing: auto
+
+  # THE BRAIN CHAIN — Humaira tries these in order, top to bottom. If one is
+  # rate-limited / out of daily quota / unreachable, she instantly hops to the
+  # next, and parks the tired brain until the provider says it resets. A brain
+  # whose API key is missing from .env is skipped silently, so add keys as you
+  # get them. Reorder the list to change priority.
+  #
+  # Groq's free limits are PER MODEL (about 200k tokens/day each), so the
+  # three Groq brains below on ONE key give you ~3x the daily budget for free,
+  # and a second Groq account key (GROQ_API_KEY_2) doubles it again.
+  brains:
+    - name: groq-primary           # FIRST: free and answers in about half a second (200k tokens/day, 8k/min)
+      provider: groq
+      model: openai/gpt-oss-120b
+      base_url: https://api.groq.com/openai/v1
+      api_key_env: GROQ_API_KEY
+    - name: groq-oss-20b           # same key, separate quota, very fast
+      provider: groq
+      model: openai/gpt-oss-20b
+      base_url: https://api.groq.com/openai/v1
+      api_key_env: GROQ_API_KEY
+    - name: groq-qwen              # same key, separate quota, strong multilingual
+      provider: groq
+      model: qwen/qwen3.8-27b
+      base_url: https://api.groq.com/openai/v1
+      api_key_env: GROQ_API_KEY
+    - name: groq-backup            # OPTIONAL: a 2nd free Groq account key
+      provider: groq
+      model: openai/gpt-oss-120b
+      base_url: https://api.groq.com/openai/v1
+      api_key_env: GROQ_API_KEY_2
+    - name: cerebras-free          # OPTIONAL: free key at https://cloud.cerebras.ai
+      provider: openai_compatible  #   (about 1M tokens/day on the free tier)
+      model: gpt-oss-120b
+      base_url: https://api.cerebras.ai/v1
+      api_key_env: CEREBRAS_API_KEY
+    - name: openrouter-free        # OPTIONAL: free key at https://openrouter.ai/keys
+      provider: openrouter
+      model: qwen/qwen3.8-27b:free
+      base_url: https://openrouter.ai/api/v1
+      api_key_env: OPENROUTER_API_KEY
+    - name: gemini                 # Google Gemini. The full gemini-3.5-flash took 30-50 s per reply
+      provider: openai_compatible  #   on this key (measured 26 Nov 2026) — far too slow to talk to — so
+      model: gemini-3.5-flash-lite #   the lite model (1-4 s) is used. If you add a key from a Google
+      base_url: https://generativelanguage.googleapis.com/v1beta/openai/   # Cloud project with billing, try
+      api_key_env: GEMINI_API_KEY  #   gemini-3.5-flash again and move this brain to the top.
+      timeout: 20                  #   give up after 20 s and let the next brain answer
+    - name: anthropic-backup       # PAID backup — Claude, used only when the brains above are tired.
+      provider: anthropic          #   Strong tool-calling + built-in web search.
+      model: claude-sonnet-5       #   measured here: first spoken sentence ~1.8 s (claude-opus-5: ~2.8 s,
+                                   #   2.5x the price, deeper reasoning — swap the name if you prefer it)
+      max_tokens: 4096             #   Claude thinks before answering; give it room
+      effort: low                  #   low = quick spoken replies; medium/high = deeper thinking, slower
+      api_key_env: ANTHROPIC_API_KEY
+    - name: local-ollama           # offline brain: needs Ollama running (ollama.com) and a
+      provider: ollama             #   model pulled, e.g.  ollama pull llama3.2:3b
+
+app:
+  mode: wake_word            # text | push_to_talk | wake_word  (voice-first: say "Humaira")
+  speak_replies: true        # speak replies out loud in text mode too (needs Phase 2 deps)
+  user_name: "Inayat"        # your name — Humaira uses it warmly
+  city: ""                   # your home city, e.g. "Lucknow" — used for weather in the
+                             #   daily briefing and "what's the weather" without a place
+  greeting: true             # greet the user when Humaira launches
+  smart_greeting: true       # she composes her own greeting (time of day, what she remembers)
+  greeting_text: ""          # fixed greeting instead; empty = smart, or "Good morning, <name>. I'm right here."
+  farewell: true             # say goodbye when Humaira shuts down
+  farewell_text: ""          # custom farewell; empty = "Take care, <name>. I'll be right here when you're back."
+  remember_conversation: true  # reload the last few exchanges after a restart (humaira_journal.jsonl)
+  check_in_minutes: 120      # presence: after this many quiet minutes (during check_in_hours, and only if
+                             #   you talked to her in the last 6 h) she says one gentle line. 0 = never.
+  check_in_hours: [9, 23]    # only between these hours (24h clock)
+
+faith:
+  enabled: true              # she speaks as a Muslim wife does (Salam, Insha'Allah, duas) and knows namaz times
+  prayer_calls: true         # she tells you, once and gently, when each namaz time comes in
+  wake_for_fajr: false       # true = she also calls you for Fajr (she stays quiet at that hour otherwise)
+  method: 1                  # how times are calculated: 1 = Univ. of Islamic Sciences, Karachi (South Asia);
+                             #   2 = ISNA, 3 = Muslim World League, 4 = Umm al-Qura (Makkah), 5 = Egyptian
+  asr_school: 1              # 1 = Hanafi (later Asr), 0 = Shafi'i / others
+  country: India             # used with app.city (set app.city above; if empty, your city is guessed)
+
+# Days she should know about, besides the Islamic calendar and national days she
+# already knows. date is "MM-DD" (every year) or "YYYY-MM-DD" (that year only).
+# Add your own: birthdays, your anniversary, a death anniversary, festivals.
+occasions:
+  - {date: "2027-03-22", name: "Holi"}
+  - {date: "2027-10-29", name: "Diwali"}
+
+hotkeys:
+  # Global keyboard shortcuts that work from ANY app (no extra packages).
+  enabled: true
+  talk: ctrl+alt+h           # push-to-talk: skip the wake word and listen right now
+  mute: ctrl+alt+m           # toggle listening off/on (e.g. during a call)
+
+wake_word:
+  require_wake: false        # false = act on any spoken command (most reliable).
+                             # true  = only respond after you say "Humaira" (best if
+                             #   people talk near the PC / TV is on).
+  response_sound: true       # play a chime when she starts listening to you
+
+stt:
+  engine: groq               # groq (cloud Whisper — fast + very accurate) | local
+  groq_model: whisper-large-v3         # Groq cloud STT model (free with GROQ_API_KEY). The full model
+                             #   hears Hindi clearly better than whisper-large-v3-turbo.
+  languages: [hi, en]        # the languages you speak, main one first. A clip Whisper hears as
+                             #   anything else (noise, a short word) is transcribed again in the first.
+  name_confidence: 0.07      # how sure she must be that you said "Humaira" while SHE is talking before she
+                             #   stops. Lower (0.04) = stops more readily but sometimes by mistake; higher = the reverse.
+  # --- local (faster-whisper) fallback settings ---
+  model_size: base           # used only if engine: local, or if the cloud call fails
+  device: cpu                # cpu | cuda
+  compute_type: int8
+  cpu_threads: 4
+  vad: silero                # silero (neural, accurate turn-taking) | energy (simple loudness)
+  vad_threshold: 0.5         # 0-1; higher = needs clearer speech (fewer false triggers)
+  silence_threshold: 0.012   # used only by the 'energy' VAD
+  silence_duration: 0.7      # seconds of silence that ends a recording (lower = snappier)
+  max_record_seconds: 30
+
+tts:
+  provider: kokoro_clone     # kokoro_clone = HER voice: Kokoro speech re-voiced into the timbre of
+                             #   assets/voice3.wav, fully LOCAL (OpenVoice). Adds ~1x the sentence
+                             #   length of processing on CPU; pipelined so it keeps up.
+                             # elevenlabs = her voice in the cloud (fastest, best; needs a key,
+                             #   see below) | kokoro (stock voice, instant) | edge | pyttsx3
+  clone_strength: 0.3        # kokoro_clone: 0.2 subtle .. 0.5 strong timbre transfer
+  # --- 'elevenlabs': her real voice. Put ELEVENLABS_API_KEY in .env, then run
+  #     python scripts/clone_voice_elevenlabs.py   (uploads voice3.wav, fills the id below,
+  #     switches provider). Hindi + English. Falls back to kokoro if offline.
+  elevenlabs_voice_id: ""
+  elevenlabs_model: eleven_flash_v2_5      # fast; eleven_multilingual_v2 = richer, slower
+  elevenlabs_settings: {stability: 0.45, similarity_boost: 0.85, style: 0.25}
+  kokoro_voice: af_heart     # English Kokoro voice (af_heart, af_bella, am_michael, bf_emma, ...)
+  kokoro_voice_hi: hf_alpha  # Hindi Kokoro voice (hf_alpha, hf_beta, hm_omega, hm_psi)
+  hindi_source: edge         # where her HINDI speech comes from before her timbre is applied:
+                             #   edge   = a natural online Hindi voice (fluent, handles English words
+                             #            inside Hindi); falls back to kokoro when offline
+                             #   kokoro = the local Hindi voice (works offline, stiffer)
+  edge_voice_hi: hi-IN-SwaraNeural
+  edge_voice_ur: ur-PK-UzmaNeural   # Urdu (Pakistani accent), used for sentences written in Urdu script
+  edge_voice_en: en-IN-NeerjaNeural # English in a South Asian accent, so she is one person in every language
+  english_source: edge       # edge = that voice (online) | kokoro = the local American-accented voice
+  # Each sentence is spoken in the accent of its own language: English by the English voice,
+  # Hindi and Hinglish by the Hindi one, Urdu by the Urdu one - always in her own timbre.
+  kokoro_speed: 1.0          # 0.8 = slower, 1.2 = faster
+  voice: en-US-AriaNeural    # used by the 'edge' fallback voice
+  rate: "+0%"
+  voice_sample: assets/voice3.wav   # HER voice: the only clip the cloned voice is built from
+
+vision:
+  # Humaira's "eyes": look_at_screen (read/describe the screen) and
+  # control_computer (click through any app).
+  provider: groq
+  model: qwen/qwen3.8-27b    # free, sees images, ~1 s. (The Llama Scout model used before is no
+                             #   longer offered by Groq — her eyes were failing until this was changed.)
+  base_url: https://api.groq.com/openai/v1
+  api_key_env: GROQ_API_KEY
+  max_steps: 20            # cap the visual click loop so it can't run away
+
+  # Second pair of eyes: used when the model above is rate-limited or down.
+  backup:
+    model: gemini-3.5-flash-lite
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    api_key_env: GEMINI_API_KEY
+
+  # Offline vision fallback: if the cloud vision model is unavailable, use a
+  # LOCAL Ollama vision model to keep screen control working. NOTE: on a CPU /
+  # integrated-GPU PC this is SLOW (minutes per step) — it's an emergency
+  # fallback, not a smooth replacement. A discrete GPU makes it fast.
+  fallback:
+    enabled: true
+    model: gemma3:4b        # emits valid click actions (auto-tune picks the best one installed)
+    image_scale: 0.5        # downscale the screenshot for the local model (faster on CPU; clicks are rescaled back)
+
+email:
+  # Reading the inbox over IMAP (check_email / read_latest_email / search_email).
+  # Gmail needs an App Password (Google Account -> Security -> App passwords).
+  address: you@gmail.com
+  imap_host: imap.gmail.com # Gmail; Hostinger = imap.hostinger.com
+  password_env: EMAIL_PASSWORD
+
+smtp:
+  # Real email sending via SMTP (send_email tool). Works with Brevo, Hostinger,
+  # Gmail, etc. Fill these in and put the password in .env as SMTP_PASSWORD.
+  #   Brevo:     host smtp-relay.brevo.com, port 587
+  #   Hostinger: host smtp.hostinger.com,   port 465
+  host: smtp-relay.brevo.com
+  port: 587                 # 587 = STARTTLS, 465 = SSL
+  user: YOUR-LOGIN@smtp-brevo.com
+  from_email: you@yourdomain.com   # any address on your verified domain
+  from_name: "Developer Inayat"
+  password_env: SMTP_PASSWORD
+
+sms:
+  # send_sms tool. provider: brevo | msg91
+  provider: brevo
+  sender: "Humaira"                  # Brevo alphanumeric sender (max 11 chars)
+  default_country_code: "91"         # prepended to numbers given without a country code
+  brevo_api_key_env: BREVO_API_KEY   # Brevo v3 API key (NOT the SMTP key) + SMS credits
+  # --- MSG91 (India) ---
+  msg91_authkey_env: MSG91_AUTHKEY
+  msg91_sender: ""                   # your approved 6-letter sender ID, e.g. "HUMAIR"
+  msg91_dlt_template_id: ""          # DLT template ID the message text is registered under
+  msg91_route: 4                     # 4 = transactional
+
+avatar:
+  # Humaira's animated face inside the reactor rings: eye contact, blinking,
+  # expressions, and lip-sync from the voice's phonemes.
+  enabled: true
+  image: assets/avatar.png   # her face. Remove the file (or set "") to use the drawn face instead.
+  mouth_style: lips          # lips  = her lips are drawn whole and change shape with every sound (default)
+                             # drawn = an open mouth appears over the picture's lips as she speaks
+                             # jaw   = the picture's own lower lip slides down slightly
+  eye_tracking: auto         # auto = webcam if opencv + a camera exist, else follow the
+                             #   mouse cursor | webcam | cursor (never opens the camera)
+  tracker: auto              # auto = face mesh (mediapipe: head pose + expressions) → yunet → haar
+  tracker_fps: 15            # camera analysis rate (lower = less CPU)
+  mirror_head: true          # her head turns, nods, tilts and leans with yours
+  mirror_expressions: true   # your smile, brows, blinks and mouth shape show on her face
+  mirror_strength: 0.8       # 0 = none .. 1 = full
+  camera_index: 0
+  mirror: true               # true for a normal front-facing webcam
+  holographic: false         # true = tint her cyan like a hologram
+  skin_color: [247, 216, 196]
+  hair_color: [40, 28, 34]
+  eye_color: [64, 138, 128]
+  lip_color: [214, 110, 122]
+  shirt_color: [28, 64, 96]
+
+ui:
+  enabled: true              # show the holographic window in voice mode
+  style: companion           # companion = her face, human words, quiet status dots
+                             # hud       = full FRIDAY readout (brain, CPU/RAM, labels)
+  size: 420                  # window scale in px (bigger = larger face)
+  fullscreen: false          # true = start full screen (the Full button or F11 switches any time)
+  fps: 60                    # animation rate (auto-tune sets 60 on normal PCs, 30 on small ones;
+                             #   the window also steps down by itself if frames run long)
+  supersample: auto          # auto = draw at 2x and downsample (antialiased), 1 = off
+  compositing: layered       # layered = true translucent glass with soft edges (recommended)
+                             # colorkey = pure black keyed out (older fallback)
+                             # solid    = plain window (e.g. under remote desktop)
+
+safety:
+  confirmation_timeout_seconds: 5
+  # Tool names listed here are refused before execution, no matter what the LLM decides.
+  denied_tools: []
